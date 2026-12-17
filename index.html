@@ -514,6 +514,10 @@ input{font-family:inherit}
   transition:all .15s;
 }
 #segCount button{min-width:38px;padding:0 10px;font-variant-numeric:tabular-nums}
+/* 「随机组」的组数选择：只在随机组范围下显示 */
+#segRandN{display:none}
+#segRandN.show{display:inline-flex}
+#segRandN button{min-width:44px;padding:0 8px;font-size:13px;font-variant-numeric:tabular-nums}
 #btnPickGroup{
   max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
@@ -1178,7 +1182,16 @@ textarea::placeholder{color:var(--slate-8);line-height:1.9}
       <div class="seg" id="segScope">
         <button data-scope="all" class="on">全员</button>
         <button data-scope="group">每组</button>
+        <button data-scope="randgroup">随机组</button>
         <button data-scope="pick" id="btnPickGroup">选组</button>
+      </div>
+      <div class="seg" id="segRandN" title="每一轮随机抽几组">
+        <button data-rn="1">1组</button>
+        <button data-rn="2" class="on">2组</button>
+        <button data-rn="3">3组</button>
+        <button data-rn="4">4组</button>
+        <button data-rn="5">5组</button>
+        <button data-rn="6">6组</button>
       </div>
       <div class="seg" id="segCount">
         <button data-n="1" class="on">1</button>
@@ -1312,7 +1325,8 @@ const state = {
   groupBonus: {},   // {组名: 分数} —— 组得分，与个人得分互不汇总
   picks: [],
   pickCount: 1,
-  scope: 'all',     // 'all' 全员 | 'group' 每组各抽 | 'pick' 只抽某一组
+  scope: 'all',     // 'all' 全员 | 'group' 每组各抽 | 'randgroup' 随机抽几组 | 'pick' 只抽某一组
+  randGroupN: 2,    // scope=randgroup 时每轮随机抽的组数
   pickGroup: '',    // scope=pick 时锁定的小组名
   noRepeat: false,  // 默认允许重复抽到同一个人
   onlyScored: false,// 个人榜只看有分的人
@@ -1336,6 +1350,7 @@ function save(){
       picks: state.picks,
       pickCount: state.pickCount,
       scope: state.scope,
+      randGroupN: state.randGroupN,
       pickGroup: state.pickGroup,
       noRepeat: state.noRepeat,
       onlyScored: state.onlyScored,
@@ -1368,7 +1383,8 @@ function load(){
     state.picks = Array.isArray(d.picks) ? d.picks : [];
     batchSeq = state.picks.reduce((m, p) => Math.max(m, p && p.b ? p.b : 0), 0);
     state.pickCount = d.pickCount || 1;
-    state.scope = (d.scope === 'group' || d.scope === 'pick') ? d.scope : 'all';
+    state.scope = (d.scope === 'group' || d.scope === 'randgroup' || d.scope === 'pick') ? d.scope : 'all';
+    state.randGroupN = Math.min(6, Math.max(1, Number(d.randGroupN) || 2));
     state.pickGroup = typeof d.pickGroup === 'string' ? d.pickGroup : '';
     // 老版本默认「不重复」，这里统一迁移为「可重复」一次
     state.noRepeat = (d.schema === 3) ? (d.noRepeat === true) : false;
@@ -1513,6 +1529,21 @@ function drawOnce(){
     return out;
   }
 
+  if(state.scope === 'randgroup'){
+    // 每一轮随机挑 N 组，再从每组里抽 pickCount 人
+    const gs = groupNames();
+    if(!gs.length) return [];
+    const k = Math.min(state.randGroupN || 1, gs.length);
+    const chosen = new Set(sample(gs, k));
+    const out = [];
+    gs.forEach(g => {                       // 按组顺序输出，保证列序稳定
+      if(!chosen.has(g)) return;
+      const cand = items.filter(x => (x.group || '').trim() === g);
+      if(cand.length) out.push(...sample(cand, Math.min(state.pickCount, cand.length)));
+    });
+    return out;
+  }
+
   if(state.scope === 'pick'){
     const cand = items.filter(x => (x.group || '').trim() === state.pickGroup);
     return sample(cand, Math.min(state.pickCount, cand.length));
@@ -1579,7 +1610,8 @@ function renderNames(items, isWin, retried){
   // 按组抽取时，每一组正好占一列（滚动和定格都用同一规则，避免列数跳动）
   let cols = gridCols(arr.length);
   let groupCols = 0;
-  if(state.scope === 'group' && arr.length > 1){
+  const isGroupScope = state.scope === 'group' || state.scope === 'randgroup';
+  if(isGroupScope && arr.length > 1){
     const gs = new Set(arr.map(x => (x.group || '').trim()).filter(Boolean));
     groupCols = gs.size;
     if(groupCols > 12) slimMode = true;          // 超过 12 组 × 5 人，卡片按钮必然放不下，直接精简
@@ -1778,9 +1810,19 @@ function renderStats(){
   [...$('#segScope').children].forEach(b => {
     b.classList.toggle('on', b.dataset.scope === state.scope);
   });
+  const segRand = $('#segRandN');
+  if(segRand){
+    segRand.classList.toggle('show', state.scope === 'randgroup');
+    [...segRand.children].forEach(b => {
+      b.classList.toggle('on', parseInt(b.dataset.rn, 10) === state.randGroupN);
+    });
+  }
   let hint;
   if(state.scope === 'group'){
     hint = gcount ? `每组 ${state.pickCount} 人 · 共 ${gcount * state.pickCount} 人` : '名单无组别';
+  }else if(state.scope === 'randgroup'){
+    const k = Math.min(state.randGroupN || 1, gcount);
+    hint = gcount ? `随机 ${k} 组 × 每组 ${state.pickCount} 人 · 共 ${k * state.pickCount} 人` : '名单无组别';
   }else if(state.scope === 'pick'){
     hint = state.pickGroup ? `只抽「${state.pickGroup}」· ${state.pickCount} 人` : '先选一个组';
   }else{
@@ -1873,7 +1915,7 @@ function startRoll(){
   if(view !== 'draw') return;
   if(!state.names.length){ toast('先去「名单」里添加姓名'); return; }
   ensurePickGroup();
-  if(state.scope === 'group' && !groupNames().length){
+  if((state.scope === 'group' || state.scope === 'randgroup') && !groupNames().length){
     toast('名单没有组别，无法按组抽取'); return;
   }
   if(state.scope === 'pick' && !state.pickGroup){
@@ -2543,9 +2585,18 @@ $('#segScope').addEventListener('click', e => {
   state.scope = b.dataset.scope;
   renderStats();
   save();
-  if(state.scope === 'group' && !groupNames().length){
+  if((state.scope === 'group' || state.scope === 'randgroup') && !groupNames().length){
     toast('名单还没有组别，按「全员」抽或先加组');
   }
+});
+
+/* 「随机组」抽几组 */
+$('#segRandN').addEventListener('click', e => {
+  const b = e.target.closest('button[data-rn]');
+  if(!b) return;
+  state.randGroupN = parseInt(b.dataset.rn, 10) || 2;
+  renderStats();
+  save();
 });
 
 /* 选择「只抽哪一组」 */
@@ -3065,47 +3116,11 @@ document.addEventListener('keydown', e => {
 /* ---------------- 初始化 ---------------- */
 const DEMO_OLD = ['陈志强','李慧敏','黄伟明','周敏华','吴子豪','梁文杰','郑雅琪','刘建平'];
 const ROSTER = {
-    "第一组": [
-      "张甲",
-      "张乙",
-      "张丙",
-      "张丁",
-      "张戊",
-      "张己",
-      "张庚",
-      "张辛"
-    ],
-    "第二组": [
-      "王甲",
-      "王乙",
-      "王丙",
-      "王丁",
-      "王戊",
-      "王己",
-      "王庚",
-      "王辛"
-    ],
-    "第三组": [
-      "李甲",
-      "李乙",
-      "李丙",
-      "李丁",
-      "李戊",
-      "李己",
-      "李庚",
-      "李辛"
-    ],
-    "第四组": [
-      "赵甲",
-      "赵乙",
-      "赵丙",
-      "赵丁",
-      "赵戊",
-      "赵己",
-      "赵庚",
-      "赵辛"
-    ]
-  };
+  '第一组': ['张甲','张乙','张丙','张丁','张戊','张己','张庚','张辛'],
+  '第二组': ['王甲','王乙','王丙','王丁','王戊','王己','王庚','王辛'],
+  '第三组': ['李甲','李乙','李丙','李丁','李戊','李己','李庚','李辛'],
+  '第四组': ['赵甲','赵乙','赵丙','赵丁','赵戊','赵己','赵庚','赵辛']
+};
 
 function loadRoster(){
   state.names = [];
