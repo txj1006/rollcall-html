@@ -497,10 +497,11 @@ input{font-family:inherit}
   background:var(--bg);
   position:relative;z-index:20;
 }
-.left{display:flex;align-items:center;gap:9px;min-width:0}
+.left{display:flex;align-items:center;gap:9px;min-width:0;overflow:hidden}
 .seg-hint{
   font-size:13px;color:var(--muted);white-space:nowrap;
   margin-left:2px;font-variant-numeric:tabular-nums;
+  flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;
 }
 .seg{
   display:inline-flex;padding:4px;gap:2px;
@@ -514,10 +515,20 @@ input{font-family:inherit}
   transition:all .15s;
 }
 #segCount button{min-width:38px;padding:0 10px;font-variant-numeric:tabular-nums}
-/* 「随机组」的组数选择：只在随机组范围下显示 */
-#segRandN{display:none}
+/* 「随机组」的组数选择：只在随机组范围下显示（用下拉框省底栏宽度，1366 屏不挤） */
+#segRandN{display:none;padding:0;align-items:center;overflow:hidden}
 #segRandN.show{display:inline-flex}
-#segRandN button{min-width:44px;padding:0 8px;font-size:13px;font-variant-numeric:tabular-nums}
+#selRandN{
+  height:46px;padding:0 28px 0 14px;border:none;outline:none;cursor:pointer;
+  appearance:none;-webkit-appearance:none;-moz-appearance:none;
+  background:transparent;font-family:inherit;font-size:14px;font-weight:700;color:var(--ink2);
+  background-image:
+    linear-gradient(45deg, transparent 50%, #7b8494 50%),
+    linear-gradient(135deg, #7b8494 50%, transparent 50%);
+  background-position: calc(100% - 14px) 20px, calc(100% - 9px) 20px;
+  background-size: 5px 5px, 5px 5px;background-repeat:no-repeat;
+}
+#selRandN:focus-visible{color:var(--primary)}
 #btnPickGroup{
   max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
@@ -1186,12 +1197,14 @@ textarea::placeholder{color:var(--slate-8);line-height:1.9}
         <button data-scope="pick" id="btnPickGroup">选组</button>
       </div>
       <div class="seg" id="segRandN" title="每一轮随机抽几组">
-        <button data-rn="1">1组</button>
-        <button data-rn="2" class="on">2组</button>
-        <button data-rn="3">3组</button>
-        <button data-rn="4">4组</button>
-        <button data-rn="5">5组</button>
-        <button data-rn="6">6组</button>
+        <select id="selRandN" aria-label="随机抽取组数">
+          <option value="1">随机 1 组</option>
+          <option value="2">随机 2 组</option>
+          <option value="3">随机 3 组</option>
+          <option value="4">随机 4 组</option>
+          <option value="5">随机 5 组</option>
+          <option value="6">随机 6 组</option>
+        </select>
       </div>
       <div class="seg" id="segCount">
         <button data-n="1" class="on">1</button>
@@ -1813,9 +1826,8 @@ function renderStats(){
   const segRand = $('#segRandN');
   if(segRand){
     segRand.classList.toggle('show', state.scope === 'randgroup');
-    [...segRand.children].forEach(b => {
-      b.classList.toggle('on', parseInt(b.dataset.rn, 10) === state.randGroupN);
-    });
+    const sel = $('#selRandN');
+    if(sel) sel.value = String(state.randGroupN);
   }
   let hint;
   if(state.scope === 'group'){
@@ -2591,10 +2603,8 @@ $('#segScope').addEventListener('click', e => {
 });
 
 /* 「随机组」抽几组 */
-$('#segRandN').addEventListener('click', e => {
-  const b = e.target.closest('button[data-rn]');
-  if(!b) return;
-  state.randGroupN = parseInt(b.dataset.rn, 10) || 2;
+$('#selRandN').addEventListener('change', e => {
+  state.randGroupN = Math.min(6, Math.max(1, parseInt(e.target.value, 10) || 2));
   renderStats();
   save();
 });
